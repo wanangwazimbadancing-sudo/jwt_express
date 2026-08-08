@@ -3,8 +3,19 @@ const dotenv = require("dotenv");
 const jwt = require("jsonwebtoken");
 
 
-const app = express();
 dotenv.config();
+
+const app = express();
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+const PORT = process.env.PORT || 3000;
+const ACCESS_TOKEN_SECRET = process.env.ACCESS_TOKEN_SECRET;
+const ALGORITHM = process.env.ALGORITHM || "HS256";
+if (!ACCESS_TOKEN_SECRET) {
+  console.error("Missing ACCESS_TOKEN_SECRET in environment; exiting.");
+  process.exit(1);
+}
 
 const posts = [
   { id: 1, name: "wanangwa", content: "This is the content of post 1" },
@@ -12,57 +23,55 @@ const posts = [
   { id: 3, name: "yuoo", content: "This is the content of post 3" },
 ];
 
-// middlewares 
-
-app.use(express.json());  
-app.use(express.urlencoded({ extended: true }));
-
-
-
-
-// authentication route
-
+// Authentication route
 app.post("/login", (req, res) => {
+  const username = req.body && req.body.username;
+  if (!username) {
+    return res.status(400).json({ error: "username is required" });
+  }
 
-const username = req.body.username;
+  const user = { name: username };
 
-const user = { name: username };
+  // Sign token with algorithm and expiry
+  const accessToken = jwt.sign(user, ACCESS_TOKEN_SECRET, {
+    algorithm: ALGORITHM,
+    expiresIn: "1h",
+  });
 
-const accessToken = jwt.sign(user, process.env.ACCESS_TOKEN_SECRET);
-
-  res.json({ accessToken });
-  res.send("Login successful");
+  return res.json({ accessToken });
 });
 
-
-//function to authenticate token
-
+// Middleware to authenticate token
 const authenticateToken = (req, res, next) => {
   const authHeader = req.headers["authorization"];
   const token = authHeader && authHeader.split(" ")[1];
 
   if (!token) {
-    return res.sendStatus(401);
+    return res.sendStatus(401); // Unauthorized
   }
 
-  jwt.verify(token, process.env.ACCESS_TOKEN_SECRET, (err, user) => {
-    if (err) {
-      return res.sendStatus(403);
+  // Options must come before the callback
+  jwt.verify(
+    token,
+    ACCESS_TOKEN_SECRET,
+    { algorithms: [ALGORITHM] },
+    (err, user) => {
+      if (err) {
+        return res.sendStatus(403); // Forbidden
+      }
+      req.user = user;
+      next();
     }
-    req.user = user;
-    next();
-  },{"algorithms": [process.env.ALGORITHM]});
+  );
 };
 
-
-//posts route with authentication middleware
+// Protected posts route
 app.get("/posts", authenticateToken, (req, res) => {
-
-  res.json(posts.name === req.user.name ? posts : posts.filter(post => post.name === req.user.name));
+  // Return only posts that belong to the authenticated user
+  const userPosts = posts.filter((post) => post.name === req.user.name);
+  res.json(userPosts);
 });
 
-
-
-app.listen(3000, () => {
-  console.log("Server is running on port 3000");
+app.listen(PORT, () => {
+  console.log(`Server is running on port ${PORT}`);
 });
